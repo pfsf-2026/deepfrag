@@ -267,3 +267,10 @@ changes it. When he corrects something, add it to §7 the same day, with the dat
   you are, the lower the damage you take … RJ over stairs that are descending below you … on RJs to RA in
   aerowalk for example, you can get 22-28 damage only if executed perfectly" — §1 bullet above; RJ cost is
   measured per route, RJ self-damage is an execution stat.
+- 2026-12-12 On KovaaK's picks for the LG block: Air Angelic 4 Voltaic Easy "is a small and distant circle that
+  moves unpredictably on screen", and of Close Mid Strafes Dodge Anti-Mirror: "it gives max points if i
+  consistently strafe one direction. That is the opposite of being hard to hit in quake and very easy to
+  track." — an aim-trainer scenario is picked only after checking (a) the player's own run history for the
+  level they are at, (b) that the target's size and range look like the weapon's fight (LG: close, large
+  target), and (c) that its scoring does not pay for a movement habit that loses in QW. A scenario's name or
+  its place in a benchmark set is not evidence of any of the three.
