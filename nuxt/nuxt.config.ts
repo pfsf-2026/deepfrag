@@ -59,6 +59,8 @@ export default defineNuxtConfig({
     '/rankings/maps/**': { prerender: false, ssr: false },
     // First-spawn training: prerender the landing/index (it's the SPA shell that
     // /training/first-spawn/* falls back to), per-map replay pages are SPA-only.
+    // /training: short link that sends a signed-in player to /coach/player/{id}/training.
+    '/training': { prerender: true },
     '/training/first-spawn': { prerender: true },
     '/training/first-spawn/**': { prerender: false, ssr: false },
     // Auth callback (client-only: reads ?token); prerender the shell so /auth serves.
@@ -107,7 +109,7 @@ export default defineNuxtConfig({
       '/api': { target: 'https://deepfrag-api-751658372467.us-central1.run.app/api', changeOrigin: true }
     },
     prerender: {
-      routes: [...loadPrerenderRoutes(), '/coach/p/_fallback', '/coach/player/_fallback', '/coach/quad/dm3', '/coach/quad/dm2', '/coach/quad/e1m2', '/coach/quad/schloss', '/maps', '/maps/dm3', '/maps/dm2', '/maps/e1m2', '/maps/schloss'],
+      routes: [...loadPrerenderRoutes(), '/coach/p/_fallback', '/coach/player/_fallback', '/training', '/coach/quad/dm3', '/coach/quad/dm2', '/coach/quad/e1m2', '/coach/quad/schloss', '/maps', '/maps/dm3', '/maps/dm2', '/maps/e1m2', '/maps/schloss'],
       // crawlLinks would otherwise follow NuxtLinks to /p/[id]/maps and
       // re-prerender them, defeating the point of dropping them above.
       crawlLinks: false

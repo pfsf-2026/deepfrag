@@ -86,6 +86,7 @@ useSeoMeta({
             <div v-if="menuOpen" class="menu" @click.stop>
               <NuxtLink v-if="user?.canonical_id" :to="`/p/${user.canonical_id}`" class="mi" @click="closeMenu">My profile</NuxtLink>
               <NuxtLink v-if="user?.canonical_id" :to="`/coach/player/${user.canonical_id}`" class="mi" @click="closeMenu">My AI Coach</NuxtLink>
+              <NuxtLink v-if="user?.canonical_id" :to="`/coach/player/${user.canonical_id}/training`" class="mi" @click="closeMenu">My training</NuxtLink>
               <button v-if="user?.team" class="mi" @click="teamSettings">Team settings</button>
               <NuxtLink v-else to="/ladder" class="mi" @click="closeMenu">Join the ladder</NuxtLink>
               <button v-if="user?.canonical_id" class="mi" @click="openAvail">My availability</button>

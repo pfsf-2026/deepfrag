@@ -14,7 +14,7 @@ useHead({ title: () => `${display.value} · AI Coach · DeepFrag` })
 <template>
   <div class="page">
     <div class="head">
-      <div class="crumbs"><NuxtLink to="/coach" class="back">← AI Coach</NuxtLink><span class="sep">·</span><NuxtLink :to="`/p/${encodeURIComponent(id)}`" class="back">{{ display }}'s profile</NuxtLink></div>
+      <div class="crumbs"><NuxtLink to="/coach" class="back">← AI Coach</NuxtLink><span class="sep">·</span><NuxtLink :to="`/p/${encodeURIComponent(id)}`" class="back">{{ display }}'s profile</NuxtLink><span class="sep">·</span><NuxtLink :to="`/coach/player/${encodeURIComponent(id)}/training`" class="back">Training</NuxtLink></div>
       <div class="who">
         <h1>{{ display }}</h1>
         <span v-if="level?.placed" class="lvl" :style="{ '--lc': LEVEL_COLORS_[level.level] }" :title="`4on4 level · ${level.above_avg_pg > 0 ? '+' : ''}${level.above_avg_pg} above average per game over the last ${level.games} fours`">L{{ level.level }} · {{ level.name }}</span>
