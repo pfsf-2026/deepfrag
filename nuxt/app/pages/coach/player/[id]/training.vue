@@ -306,7 +306,7 @@ const when = s => (s ? new Date(s).toLocaleDateString(undefined, { month: 'short
           <div class="card">
             <p v-if="!kovTracked.length" class="muted">No runs at your game sensitivity are stored yet. Play a scenario at {{ kov.sens_cm360 }} cm and it shows up here within the hour.</p>
             <div v-for="s in kovTracked" :key="s.scenario" class="kv">
-              <span class="lab">{{ s.scenario }}<small> · {{ s.runs }} runs · last {{ when(s.last) }}</small></span>
+              <span class="lab">{{ s.scenario }}<small> · <template v-if="s.block">{{ s.block.toUpperCase() }} block · </template>{{ s.runs }} runs · last {{ when(s.last) }}<template v-if="s.days[s.days.length - 1].acc != null"> · on target {{ s.days[s.days.length - 1].acc }}%</template></small></span>
               <span class="kv-n"><b>{{ Math.round(s.days[s.days.length - 1].avg) }}</b><small> last day avg</small></span>
               <span class="kv-n" :class="kovChange(s)?.cls">{{ kovChange(s)?.text || '—' }}</span>
               <span class="kv-n"><b>{{ Math.round(s.best) }}</b><small> best</small></span>
