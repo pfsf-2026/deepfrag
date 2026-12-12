@@ -1425,7 +1425,8 @@ def cron_ladder_tick(authorization: str | None = Header(default=None)):
         counts = _ladder_tick(cur)
         conn.commit()
     # after the ladder work, with no connection held: score a few new duels for the Stats tab
-    return {"ok": True, **counts, "stats": _stats_catchup()}
+    from training import kovaaks_tick
+    return {"ok": True, **counts, "stats": _stats_catchup(), "kovaaks": kovaaks_tick()}
 
 
 def _team_np(cur, team_id):

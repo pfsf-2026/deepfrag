@@ -525,3 +525,162 @@ def training_log_put(canonical_id: str, day: str = Body(..., embed=True), done: 
                     (cid, d, json.dumps(clean), note))
         conn.commit()
     return {"ok": True, "day": d.isoformat(), "done": clean, "note": note}
+
+
+# ── KovaaK's run history ──────────────────────────────────────────────────────────────────────
+# KovaaK's public backend only gives the last 10 runs of a scenario, so the ladder tick copies
+# them into kovaaks_runs (one player per tick, each player at most once an hour) and the history
+# builds up here. Only runs at the player's game sensitivity count toward the trend.
+KV_SYNC_SECONDS = 3600
+_KV_READY = False
+
+
+def _kv_ensure(cur):
+    global _KV_READY
+    if _KV_READY:
+        return
+    cur.execute("""CREATE TABLE IF NOT EXISTS kovaaks_runs (
+                     kv_user  TEXT NOT NULL,
+                     scenario TEXT NOT NULL,
+                     epoch    BIGINT NOT NULL,
+                     score    DOUBLE PRECISION,
+                     cm360    REAL,
+                     fov      REAL,
+                     PRIMARY KEY (kv_user, scenario, epoch))""")
+    # scenario '' is the marker row for "this user was synced at"
+    cur.execute("""CREATE TABLE IF NOT EXISTS kovaaks_scenarios (
+                     kv_user   TEXT NOT NULL,
+                     scenario  TEXT NOT NULL,
+                     plays     INT,
+                     best      DOUBLE PRECISION,
+                     synced_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                     PRIMARY KEY (kv_user, scenario))""")
+    _KV_READY = True
+
+
+def kovaaks_sync(user: str, budget_s: float = 20.0) -> dict:
+    """Copy the user's newest runs into kovaaks_runs. A scenario is fetched only when its play
+    count changed. No DB connection is held while talking to KovaaK's."""
+    import urllib.parse
+    from api import pg
+    from cockpit import _kv_get
+    t0, key = time.time(), user.lower()
+    q = urllib.parse.urlencode({"username": user, "page": 0, "max": 50, "sort_param[]": "count"})
+    listed = _kv_get(f"/user/scenario/total-play?{q}").get("data") or []
+    with pg() as conn:
+        cur = conn.cursor()
+        _kv_ensure(cur)
+        conn.commit()
+        cur.execute("SELECT scenario, plays FROM kovaaks_scenarios WHERE kv_user = %s", (key,))
+        known = {r["scenario"]: r["plays"] for r in cur.fetchall()}
+    got = []
+    for r in listed:
+        name, plays = r.get("scenarioName"), (r.get("counts") or {}).get("plays")
+        if not name or known.get(name) == plays or time.time() - t0 > budget_s:
+            continue
+        q = urllib.parse.urlencode({"username": user, "scenarioName": name})
+        try:
+            runs = _kv_get(f"/user/scenario/last-scores/by-name?{q}")
+        except Exception:  # noqa: BLE001
+            continue
+        got.append((name, plays, r.get("score"), runs if isinstance(runs, list) else []))
+    added = 0
+    with pg() as conn:
+        cur = conn.cursor()
+        for name, plays, best, runs in got:
+            for x in runs:
+                a = x.get("attributes") or {}
+                try:
+                    epoch = int(a.get("epoch"))
+                except (TypeError, ValueError):
+                    continue
+                cm, fov = a.get("cm360"), a.get("fov")
+                cur.execute("""INSERT INTO kovaaks_runs (kv_user, scenario, epoch, score, cm360, fov) VALUES (%s, %s, %s, %s, %s, %s)
+                               ON CONFLICT DO NOTHING""",
+                            (key, name, epoch, x.get("score"), cm if isinstance(cm, (int, float)) else None,
+                             fov if isinstance(fov, (int, float)) else None))
+                added += cur.rowcount
+        for name, plays, best in [(g[0], g[1], g[2]) for g in got] + [("", None, None)]:
+            cur.execute("""INSERT INTO kovaaks_scenarios (kv_user, scenario, plays, best, synced_at) VALUES (%s, %s, %s, %s, now())
+                           ON CONFLICT (kv_user, scenario) DO UPDATE SET plays = EXCLUDED.plays, best = EXCLUDED.best, synced_at = now()""",
+                        (key, name, plays, best))
+        conn.commit()
+    return {"user": user, "scenarios": len(got), "runs_added": added}
+
+
+def kovaaks_tick() -> dict:
+    """Ladder tick: sync the one KovaaK's user who has waited longest, if over an hour. Never raises."""
+    try:
+        from api import pg
+        with pg() as conn:
+            cur = conn.cursor()
+            _kv_ensure(cur)
+            conn.commit()
+            cur.execute("""SELECT u.kv, s.synced_at FROM
+                             (SELECT DISTINCT btrim(config->>'kovaaks') AS kv FROM player_configs
+                              WHERE COALESCE(btrim(config->>'kovaaks'), '') <> '') u
+                           LEFT JOIN kovaaks_scenarios s ON s.kv_user = lower(u.kv) AND s.scenario = ''
+                           WHERE s.synced_at IS NULL OR s.synced_at < now() - make_interval(secs => %s)
+                           ORDER BY s.synced_at NULLS FIRST LIMIT 1""", (KV_SYNC_SECONDS,))
+            row = cur.fetchone()
+        return kovaaks_sync(row["kv"], budget_s=12.0) if row else {}
+    except Exception as e:  # noqa: BLE001
+        return {"error": type(e).__name__}
+
+
+@router.get("/api/players/{canonical_id}/training/kovaaks")
+def training_kovaaks(canonical_id: str, response: Response, tz: str = "UTC"):
+    """Stored KovaaK's runs per scenario, by local day. The trend only counts runs at the player's
+    game sensitivity (sens_cm360 in their config), since other settings train a different motion."""
+    from api import pg, _resolve_cid
+    from cockpit import _cm
+    try:
+        zone = zoneinfo.ZoneInfo(tz)
+    except Exception:
+        zone = zoneinfo.ZoneInfo("UTC")
+    with pg() as conn:
+        cur = conn.cursor()
+        cid = _resolve_cid(cur, canonical_id)
+        cur.execute("SELECT config FROM player_configs WHERE canonical_id = %s", (cid,))
+        cfg = ((cur.fetchone() or {}).get("config")) or {}
+        user = str(cfg.get("kovaaks") or "").strip()
+        if not user:
+            raise HTTPException(404, "no kovaaks username in this player's config")
+        sens = _cm(cfg.get("sens_cm360"))
+        _kv_ensure(cur)
+        conn.commit()
+        cur.execute("SELECT EXTRACT(EPOCH FROM now() - synced_at) AS age FROM kovaaks_scenarios WHERE kv_user = %s AND scenario = ''", (user.lower(),))
+        row = cur.fetchone()
+    if not row or float(row["age"]) > 600:
+        try:
+            kovaaks_sync(user)
+        except Exception:  # noqa: BLE001
+            pass
+    with pg() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT scenario, epoch, score, cm360 FROM kovaaks_runs WHERE kv_user = %s ORDER BY epoch", (user.lower(),))
+        runs = cur.fetchall()
+        cur.execute("SELECT scenario, plays, best, synced_at FROM kovaaks_scenarios WHERE kv_user = %s", (user.lower(),))
+        meta = {r["scenario"]: r for r in cur.fetchall()}
+    by: dict = {}
+    for r in runs:
+        s = by.setdefault(r["scenario"], {"days": {}, "other": 0, "last": 0})
+        if r["score"] is None:
+            continue
+        if sens is not None and (r["cm360"] is None or abs(float(r["cm360"]) - sens) >= 0.1):
+            s["other"] += 1
+            continue
+        day = datetime.datetime.fromtimestamp(r["epoch"] / 1000.0, zone).date().isoformat()
+        s["days"].setdefault(day, []).append(float(r["score"]))
+        s["last"] = max(s["last"], int(r["epoch"]))
+    out = []
+    for name, s in by.items():
+        days = [{"day": d, "runs": len(v), "best": round(max(v), 1), "avg": round(sum(v) / len(v), 1)} for d, v in sorted(s["days"].items())]
+        m = meta.get(name) or {}
+        out.append({"scenario": name, "plays": m.get("plays"), "best_ever": m.get("best"),
+                    "runs": sum(d["runs"] for d in days), "other_sens_runs": s["other"],
+                    "best": max((d["best"] for d in days), default=None), "days": days, "last": s["last"] or None})
+    out.sort(key=lambda x: -(x["last"] or 0))
+    synced = (meta.get("") or {}).get("synced_at")
+    response.headers["Cache-Control"] = "public, max-age=120"
+    return {"user": user, "sens_cm360": sens, "synced_at": synced.isoformat() if synced else None, "scenarios": out}

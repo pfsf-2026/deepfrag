@@ -137,11 +137,18 @@ const sessions = ref([])
 async function loadExtras() {
   kov.value = null; sessions.value = []
   const cid = encodeURIComponent(id.value)
-  $fetch(`/api/players/${cid}/kovaaks`, { params: { limit: 12 } }).then(r => { kov.value = r }).catch(() => {})
+  $fetch(`/api/players/${cid}/training/kovaaks`, { params: { tz } }).then(r => { kov.value = r }).catch(() => {})
   $fetch(`/api/players/${cid}/movement`, { params: { mode: '1on1' } }).then(r => { sessions.value = r?.trainer?.sessions || [] }).catch(() => {})
 }
 onMounted(loadExtras)
 watch(id, loadExtras)
+const kovTracked = computed(() => (kov.value?.scenarios || []).filter(s => s.runs > 0))
+const kovOther = computed(() => (kov.value?.scenarios || []).filter(s => !s.runs))
+function kovChange(s) {
+  if (s.days.length < 2) return null
+  const d = s.days[s.days.length - 1].avg - s.days[0].avg
+  return { text: `${d >= 0 ? '▲' : '▼'} ${Math.round(Math.abs(d))}`, cls: d >= 0 ? 'good' : 'behind' }
+}
 const when = s => (s ? new Date(s).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '')
 </script>
 
@@ -295,13 +302,18 @@ const when = s => (s ? new Date(s).toLocaleDateString(undefined, { month: 'short
       <!-- practice -->
       <section class="sec two">
         <div v-if="kov?.scenarios?.length">
-          <div class="sectitle">KovaaK's <span class="muted">· {{ kov.user }}</span></div>
+          <div class="sectitle">KovaaK's <span class="muted">· {{ kov.user }} · runs at {{ kov.sens_cm360 || 'any' }} cm</span></div>
           <div class="card">
-            <div v-for="s in kov.scenarios" :key="s.scenario" class="sw">
-              <span>{{ s.scenario }}</span>
-              <span><b>{{ Math.round(s.best) }}</b> <small>{{ s.plays }} plays<template v-if="s.cm360"> · {{ s.cm360 }} cm<template v-if="kov.sens_cm360 && !s.sens_match"> (not your game sens)</template></template></small></span>
+            <p v-if="!kovTracked.length" class="muted">No runs at your game sensitivity are stored yet. Play a scenario at {{ kov.sens_cm360 }} cm and it shows up here within the hour.</p>
+            <div v-for="s in kovTracked" :key="s.scenario" class="kv">
+              <span class="lab">{{ s.scenario }}<small> · {{ s.runs }} runs · last {{ when(s.last) }}</small></span>
+              <span class="kv-n"><b>{{ Math.round(s.days[s.days.length - 1].avg) }}</b><small> last day avg</small></span>
+              <span class="kv-n" :class="kovChange(s)?.cls">{{ kovChange(s)?.text || '—' }}</span>
+              <span class="kv-n"><b>{{ Math.round(s.best) }}</b><small> best</small></span>
+              <svg class="spark hide-s" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><path v-if="spark(s.days.map(d => d.avg))" :d="spark(s.days.map(d => d.avg))" /></svg>
             </div>
-            <p v-if="kov.sens_cm360" class="foot muted">Your game sensitivity is {{ kov.sens_cm360 }} cm for a full turn. Only runs at that setting train the same hand movement.</p>
+            <p v-if="kovOther.length" class="foot muted small">Only played at another sensitivity, so not counted: {{ kovOther.map(s => s.scenario).join(', ') }}.</p>
+            <p class="foot muted small">Change is the last day's average against the first day's. KovaaK's only shows the last 10 runs of a scenario, so the site copies new runs every hour.</p>
           </div>
         </div>
         <div v-if="sessions.length">
@@ -386,6 +398,10 @@ small { color: var(--fg-3); font-size: 11.5px; font-weight: 500; }
 .spark { width: 110px; height: 24px; }
 .spark path { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .more { padding: 2px 0 12px; color: var(--fg-2); font-size: 13.5px; max-width: 78ch; }
+.kv { display: grid; grid-template-columns: minmax(0, 1fr) 92px 60px 76px 90px; gap: 8px; align-items: center; padding: 7px 0; border-top: 1px solid var(--b, var(--border)); font-size: 13.5px; }
+.kv:first-of-type { border-top: 0; padding-top: 0; }
+.kv-n { text-align: right; font-variant-numeric: tabular-nums; }
+.kv .spark { width: 90px; }
 .drow { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(4, minmax(0, 1fr)); gap: 8px; padding: 7px 0; border-top: 1px solid var(--b, var(--border)); font-size: 13.5px; font-variant-numeric: tabular-nums; }
 .dhead { border-top: 0; padding-top: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--fg-3); font-weight: 700; }
 .foot { margin-top: 12px !important; font-size: 13px; }
@@ -397,5 +413,6 @@ small { color: var(--fg-3); font-size: 11.5px; font-weight: 500; }
   .row { grid-template-columns: minmax(0, 1fr) 50px 50px 50px 54px; gap: 6px; font-size: 13px; }
   .rhead { font-size: 10px; letter-spacing: .02em; }
   .strip { grid-template-columns: repeat(14, 10px); }
+  .kv { grid-template-columns: minmax(0, 1fr) 70px 50px 60px; gap: 6px; }
 }
 </style>
