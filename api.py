@@ -9949,6 +9949,42 @@ def debug_bot_games(limit: int = Query(80, ge=1, le=400), mode: str = "", server
     return {"count": len(rows), "q": q, "games": rows}
 
 
+@app.get("/api/debug/top-of-scoreboard")
+def debug_top_of_scoreboard(canonical_id: str, mode: str = "4on4", min_ping: int = 0,
+                            authorization: str | None = Header(default=None)):
+    """Games where the player had the most frags of everyone in the game, with their ping and
+    the other players' pings. Also the player's ping spread over all games in the mode. Admin key."""
+    expected = os.environ.get("SYNC_SECRET")
+    if not expected or (authorization or "").removeprefix("Bearer ") != expected:
+        raise HTTPException(401, "admin only")
+    with pg() as conn:
+        cur = conn.cursor()
+        cid = _resolve_cid(cur, canonical_id)
+        cur.execute("""
+            WITH g AS (
+              SELECT p.match_id, p.player_name, p.player_team, p.player_frags, p.player_deaths, p.player_ping
+              FROM players p JOIN matches m ON m.match_id = p.match_id
+              WHERE p.canonical_id = %(cid)s AND m.match_mode = %(mode)s AND COALESCE(m.has_bots, 0) = 0)
+            SELECT g.*, m.match_date, m.match_map, m.server_hostname, m.hub_game_id,
+                   x.n, x.top_other, x.others
+            FROM g JOIN matches m ON m.match_id = g.match_id
+            JOIN LATERAL (
+              SELECT count(*) + 1 AS n, max(o.player_frags) AS top_other,
+                     json_agg(json_build_object('name', o.player_name, 'team', o.player_team,
+                                                'frags', o.player_frags, 'ping', o.player_ping)
+                              ORDER BY o.player_frags DESC) AS others
+              FROM players o WHERE o.match_id = g.match_id AND o.canonical_id IS DISTINCT FROM %(cid)s) x ON TRUE
+            WHERE g.player_frags >= x.top_other AND g.player_ping >= %(mp)s
+            ORDER BY m.match_date DESC""", {"cid": cid, "mode": mode, "mp": min_ping})
+        top = [dict(r) for r in cur.fetchall()]
+        cur.execute("""SELECT width_bucket(p.player_ping, 0, 200, 10) AS b, count(*) AS games
+                       FROM players p JOIN matches m ON m.match_id = p.match_id
+                       WHERE p.canonical_id = %s AND m.match_mode = %s AND COALESCE(m.has_bots, 0) = 0
+                       GROUP BY 1 ORDER BY 1""", (cid, mode))
+        spread = [{"ping_from": (r["b"] - 1) * 20, "games": r["games"]} for r in cur.fetchall()]
+    return {"canonical_id": cid, "mode": mode, "min_ping": min_ping, "count": len(top), "ping_spread": spread, "games": top}
+
+
 @app.get("/api/debug/player-game-list")
 def debug_player_game_list(name: str,
                            maps: str = "aerowalk,ztndm3,bravado,metron,dm2,dm4,skull,dm6,pocket",
