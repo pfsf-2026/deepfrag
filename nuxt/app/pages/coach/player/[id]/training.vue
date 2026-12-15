@@ -33,13 +33,23 @@ watch(mode, () => { map.value = '' })
 const display = computed(() => data.value?.display || id.value)
 useHead({ title: () => `${display.value} · Training · DeepFrag` })
 
-const byKey = computed(() => Object.fromEntries((data.value?.metrics || []).map(m => [m.key, m])))
-const pick = keys => (keys || []).map(k => byKey.value[k]).filter(Boolean)
-const focus = computed(() => byKey.value[data.value?.focus] || null)
-const nextUp = computed(() => pick(data.value?.next))
-const strengths = computed(() => pick(data.value?.strengths))
-const weaknesses = computed(() => pick(data.value?.weaknesses))
-// Movement is read from duels only, so it shows under both modes.
+// Focus, strengths and weaknesses follow the selected mode, by the same rule the API uses across both.
+// Movement is read from duels only, so it counts under both modes.
+const inMode = m => m.mode === mode.value || m.pillar === 'movement'
+const ranked = computed(() => (data.value?.metrics || []).filter(m => m.pct != null && inMode(m)))
+const weak = computed(() => ranked.value.filter(m => m.pct <= 35).sort((a, b) => a.pct - b.pct))
+const ORDER = { movement: 0, strategy: 1, tactics: 2, aim: 3 }
+const focus = computed(() => weak.value.reduce((best, m) => {
+  const k = x => [Math.floor(x.pct / 10), ORDER[x.pillar], x.pct]
+  if (!best) return m
+  const a = k(m), b = k(best)
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] < b[i] ? m : best
+  return best
+}, null))
+const nextUp = computed(() => (data.value?.pillars || [])
+  .map(p => weak.value.find(m => m.pillar === p.key && m.key !== focus.value?.key)).filter(Boolean))
+const strengths = computed(() => ranked.value.filter(m => m.pct >= 65).sort((a, b) => b.pct - a.pct).slice(0, 6))
+const weaknesses = computed(() => weak.value.slice(0, 6))
 const pillars = computed(() => (data.value?.pillars || []).map(p => ({
   ...p,
   rows: (data.value?.metrics || []).filter(m => m.pillar === p.key && (m.mode === mode.value || p.key === 'movement')),
