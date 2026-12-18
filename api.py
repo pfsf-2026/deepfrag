@@ -8717,16 +8717,28 @@ def admin_ladder_reschedule(challenge_id: int, authorization: str | None = Heade
         _notify_route(cur, challenge_id=challenge_id)
         if not ch:
             raise HTTPException(404, "challenge not found")
-        if ch["status"] != "scheduled":
-            raise HTTPException(409, "only a scheduled match can be rescheduled")
+        # 2026-12-17 (Cronus vs Nemesis): an open challenge can be given its time here too — the
+        # admin's word that both sides agreed, for when the agreement was made outside the site.
+        if ch["status"] not in ("open", "scheduled"):
+            raise HTTPException(409, "only an open or scheduled match can be given a time")
+        was_open = ch["status"] == "open"
         new_server = (server or "").strip() or ch["server"]
         cur.execute("""UPDATE ladder_challenges
-                       SET agreed_at=%s, server=%s,
+                       SET agreed_at=%s, server=%s, status='scheduled',
                            reminded_soon=FALSE, reminded_10m=FALSE, reminded_24h=FALSE
                        WHERE id=%s""", (dt, new_server, challenge_id))
         cl_lbl = _team_label(cur, ch["challenger_id"])
         cd_lbl = _team_label(cur, ch["challenged_id"])
+        cn, cp = _team_np(cur, ch["challenger_id"])
+        dn, dp = _team_np(cur, ch["challenged_id"])
         conn.commit()
+    if was_open:
+        try:
+            import notify
+            notify.game_scheduled(cn, cp, dn, dp, dt.isoformat(), new_server, challenge_id=challenge_id)
+        except Exception:
+            pass
+        return {"challenge_id": challenge_id, "agreed_at": dt.isoformat(), "server": new_server, "status": "scheduled"}
     try:
         import notify
         notify.match_rescheduled(cl_lbl, cd_lbl, dt.isoformat(), new_server,
