@@ -273,7 +273,8 @@ async function cancelChallenge(c) {
   catch (e) { err.value = e?.data?.detail || 'cancel failed' }
 }
 
-// ── Reschedule a scheduled match (admin) ────────────────────────────────────
+// ── Set or move a match time (admin) ────────────────────────────────────────
+// Works on an open challenge too: an admin can always set the time, including for their own match.
 // The ladder is ET-anchored, so the admin enters the new time in ET; convert to
 // a UTC instant (browser-tz-independent) before sending.
 const ET_ZONE = 'America/New_York'
@@ -299,7 +300,8 @@ function etInputToUtc(s) {
 }
 async function startReschedule(c) {
   reschedC.value = c
-  reschedVal.value = c.agreed_at ? utcToEtInput(c.agreed_at) : ''
+  const start = c.agreed_at || (c.proposed || [])[0]   // an open challenge starts from the first offered time
+  reschedVal.value = start ? utcToEtInput(start) : ''
   reschedSrv.value = c.server || ''
   reschedSugs.value = []
   try {
@@ -315,7 +317,7 @@ async function doReschedule() {
       method: 'POST', headers: authHeader(),
       body: { slot: etInputToUtc(reschedVal.value), server: reschedSrv.value || null }
     })
-    note('rescheduled — Discord updated'); reschedC.value = null; await load()
+    note(c.agreed_at ? 'rescheduled — Discord updated' : 'time set — Discord updated'); reschedC.value = null; await load()
   } catch (e) { err.value = e?.data?.detail || 'reschedule failed' }
 }
 
@@ -401,14 +403,14 @@ useHead({ title: 'KOTH Admin · DeepFrag' })
               <span class="muted small">{{ c.agreed_at ? ('📅 ' + new Date(c.agreed_at).toLocaleString()) : ((c.proposed||[]).length ? 'awaiting pick' : 'awaiting availability') }}</span>
               <span class="spacer" />
               <button class="btn sm" @click="schedulerC = c">Schedule</button>
-              <button v-if="c.agreed_at" class="btn sm ghost" @click="startReschedule(c)">Reschedule</button>
+              <button class="btn sm ghost" :title="c.agreed_at ? 'Move the match to a new time' : 'Set the match time yourself, without waiting for a pick'" @click="startReschedule(c)">{{ c.agreed_at ? 'Reschedule' : 'Set time' }}</button>
               <button class="btn sm ghost" @click="startReport(c)">Report</button>
               <button class="btn sm ghost" title="Admin-approved extension of the play-by deadline" @click="extendChallenge(c)">Extend</button>
               <button class="btn sm ghost" @click="forfeit(c)">Forfeit</button>
               <button class="btn sm danger" @click="cancelChallenge(c)">Cancel</button>
               <div v-if="reschedC && reschedC.id === c.id" class="resched" @click.stop>
                 <div class="resched-row">
-                  <span class="muted small">New time (ET):</span>
+                  <span class="muted small">{{ c.agreed_at ? 'New time' : 'Match time' }} (ET):</span>
                   <input type="datetime-local" step="900" v-model="reschedVal">
                 </div>
                 <div class="resched-row">
