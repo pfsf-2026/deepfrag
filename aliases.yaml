@@ -104,6 +104,7 @@ chris:
     - chri$       # 2026-08-31 fingerprint: 6 blowout wins vs cronus over two nights
                   #   2024-09-03..05 (all aerowalk), LG 39.2% ≈ chris career 38.6%; chris-morph
     - non-entitity  # 2026-11-12 (Peter): "the non-entity one is chris" (11-65 vs cronus on aerowalk)
+    - cheeks        # 2026-12-18 (Peter): "cheeks is chris"; 3 duels 12-08 had minted a CHEEKS profile, merged via admin endpoint
 
 war:
   display: war
@@ -174,6 +175,8 @@ nico:
     - venator
     - vyper       # 2026-09-04 (Peter): Vyper on The-Den 4on4s = Nico (9 games as vyper since 08-29)
     - terrorblade # 2026-09-21 (Peter): Terrorblade on LA 4on4s (8 games Sep 18-20) = Nico
+    - "sychs tsevin" # 2026-12-18 (Peter): "sychs_tsevin is nico"; 12 games 12-06..12-13 had minted a profile, merged via admin endpoint
+    - sychs_tsevin
 
 riggz:
   # Merged 2026-07-10 (Peter): all Riggz aliases and low-count socks fold into
