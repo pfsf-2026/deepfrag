@@ -68,10 +68,10 @@ def push(part: str = Body(..., embed=True), data: dict = Body(..., embed=True),
         cur.execute("""
             INSERT INTO bot_lab_state (part, data, updated_at) VALUES (%s, %s::jsonb, now())
             ON CONFLICT (part) DO UPDATE SET data = EXCLUDED.data, updated_at = now()""", (part, text))
-        cur.execute("SELECT EXTRACT(EPOCH FROM now() - updated_at) FROM bot_lab_state WHERE part = 'watch'")
-        row = cur.fetchone()
+        cur.execute("SELECT EXTRACT(EPOCH FROM now() - updated_at) AS age FROM bot_lab_state WHERE part = 'watch'")
+        row = cur.fetchone()                    # rows are dicts here (the pool's cursors are RealDictCursor)
         conn.commit()
-    return {"ok": True, "bytes": len(text), "watched_seconds_ago": round(float(row[0]), 1) if row else None}
+    return {"ok": True, "bytes": len(text), "watched_seconds_ago": round(float(row["age"]), 1) if row else None}
 
 
 # ── Read (owner only) ─────────────────────────────────────────────────────────
@@ -94,9 +94,9 @@ def read(part: str = Query(default="all"), authorization: str | None = Header(de
                 INSERT INTO bot_lab_state (part, data, updated_at) VALUES ('watch', '{}'::jsonb, now())
                 ON CONFLICT (part) DO UPDATE SET updated_at = now()""")
         cur.execute("""
-            SELECT part, data, EXTRACT(EPOCH FROM now() - updated_at)
+            SELECT part, data, EXTRACT(EPOCH FROM now() - updated_at) AS age
             FROM bot_lab_state WHERE part = ANY(%s)""", (list(wanted),))
-        for p, data, age in cur.fetchall():
-            out[p] = {"data": data, "age_seconds": round(float(age), 1)}
+        for row in cur.fetchall():
+            out[row["part"]] = {"data": row["data"], "age_seconds": round(float(row["age"]), 1)}
         conn.commit()
     return out
