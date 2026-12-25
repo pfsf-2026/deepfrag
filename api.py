@@ -11273,6 +11273,11 @@ from training import router as _training_router  # noqa: E402
 app.include_router(_training_router)
 
 
+# ── Bot lab dashboard (owner only: results the private bot lab on the iMac posts here) — see bot_lab.py
+from bot_lab import router as _bot_lab_router  # noqa: E402
+app.include_router(_bot_lab_router)
+
+
 # ── Game Report (2026-10-17, Peter) ──────────────────────────────────────────
 # A player's last games on the coaching page, each with a "Game Report": the game's
 # key moments for that player (highlights, lowlights, 2-minute blocks), hub deep links
