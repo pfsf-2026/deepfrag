@@ -1,41 +1,37 @@
 <script setup>
 // Bot lab (2026-12-25, Peter): "a dashboard, to monitor all the games, judgements ... a total rating of
 // the top bot, your best estimate, near the top ... with colors, and an interesting looking set of
-// graphs", plus the iMac's load. Owner only: the API answers 403 to everyone but Peter's account
-// (bot_lab.py). The lab itself is private and stays on the iMac; its feeder posts results and this
+// graphs", plus the iMac's load. Open to anyone with the link (Peter, 2026-12-26); it is linked from
+// nowhere and asks search engines to stay away. The lab itself is private and stays on the iMac; its feeder posts results and this
 // page only draws them. Colour follows the thing, not the chart: orange is the lab's best bot, the
 // warm grey is the stock skill-10 bot it started from, blue is the machine, green/amber/red are states.
-useHead({ title: 'Bot lab · DeepFrag' })
-const { authHeader, fetchMe, login } = useAuth()
+useHead({ title: 'Bot lab · DeepFrag', meta: [{ name: 'robots', content: 'noindex' }] })
 
 const lab = ref(null)
 const machine = ref(null)
-const state = ref('loading')                    // loading | ok | denied | error
+const state = ref('loading')                    // loading | ok | error
 const got = reactive({ lab: 0, labAge: 0, machine: 0, machineAge: 0 })
 const now = ref(Date.now())
 const tables = reactive({})                     // which cards show their numbers instead of the picture
 
 async function pull(part) {
   try {
-    const r = await $fetch(`/api/admin/botlab?part=${part}`, { headers: authHeader() })
+    const r = await $fetch(`/api/botlab?part=${part}`)
     if (r.lab) { lab.value = r.lab.data; got.lab = Date.now(); got.labAge = r.lab.age_seconds }
     if (r.machine) { machine.value = r.machine.data; got.machine = Date.now(); got.machineAge = r.machine.age_seconds }
     state.value = 'ok'
-  } catch (e) {
-    const code = e?.status || e?.statusCode
-    if (code === 401 || code === 403) state.value = 'denied'
-    else if (state.value !== 'ok') state.value = 'error'
+  } catch {
+    if (state.value !== 'ok') state.value = 'error'
   }
 }
 
 let timers = []
 onMounted(async () => {
-  await fetchMe()
   await pull('all')
   timers = [
     setInterval(() => { now.value = Date.now() }, 1000),
     setInterval(() => { if (!document.hidden && state.value === 'ok') pull('machine') }, 3000),
-    setInterval(() => { if (!document.hidden && state.value === 'ok') pull('lab') }, 20000),
+    setInterval(() => { if (!document.hidden) pull(state.value === 'ok' ? 'lab' : 'all') }, 20000),
   ]
 })
 onBeforeUnmount(() => timers.forEach(clearInterval))
@@ -218,10 +214,6 @@ const disk = computed(() => machine.value && meter(machine.value.disk.used, mach
     </div>
 
     <div v-if="state === 'loading'" class="pad muted">Loading…</div>
-    <div v-else-if="state === 'denied'" class="gate">
-      <p>This page is for the site owner.</p>
-      <button class="btn" @click="login">Sign in with Discord</button>
-    </div>
     <div v-else-if="state === 'error'" class="pad muted">Could not reach the API. It will keep trying while this page is open.</div>
     <div v-else-if="!lab" class="pad muted">The lab has not sent anything yet. On the iMac: <code>./lab dash start</code></div>
 
@@ -587,8 +579,6 @@ h2 { font-size: 15px; font-weight: 800; margin: 0; }
 .sub { color: var(--fg-3); font-size: 13px; margin: 4px 0 0; }
 .muted { color: var(--fg-3); font-weight: 400; }
 .pad { padding: 60px 0; text-align: center; }
-.gate { padding: 60px 0; text-align: center; color: var(--fg-2); }
-.btn { background: var(--accent); color: #140a02; border: 0; border-radius: 8px; padding: 9px 16px; font-weight: 800; cursor: pointer; }
 code { background: var(--panel-2); border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; font-family: 'JetBrains Mono', monospace; font-size: 12px; }
 .fresh { display: flex; align-items: center; gap: 10px; font-size: 12px; padding-top: 6px; }
 

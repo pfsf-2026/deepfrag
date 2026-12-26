@@ -71,7 +71,7 @@ export default defineNuxtConfig({
     // (live data, captain-auth gated actions) so it's never stale at the edge.
     '/ladder': { prerender: true, ssr: false },
     '/ladder/admin': { prerender: true, ssr: false },
-    // Bot lab dashboard: owner only (the API decides), drawn in the browser from what the lab posts.
+    // Bot lab dashboard: open to anyone with the link, linked from nowhere; drawn in the browser from what the lab posts.
     '/botlab': { prerender: true, ssr: false },
     '/ladder/stats': { prerender: true, ssr: false },
     // Level explainer: static shell, definitions + live medians hydrate from /api/coaching/fours/levels.
