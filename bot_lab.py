@@ -1,16 +1,17 @@
-"""Bot lab dashboard (owner only): what the private bot lab on Peter's iMac is doing and has found.
+"""Bot lab dashboard: what the private bot lab on Peter's iMac is doing and has found.
 
 Peter, 2026-12-25: "a dashboard, to monitor all the games, judgements ... a total rating of the top
 bot ... on deepfrag, so I can pull it up in a browser ... a bar graph showing imac used resources".
 
 The lab itself is private and stays on the iMac. Only results come here: a feeder there posts two
-JSON documents with the admin key, and the owner's page (/botlab) reads them back. Nothing in this
+JSON documents with the admin key, and the page (/botlab) reads them back. Nothing in this
 module interprets the documents; the page draws what the lab sent.
 
   lab      the whole picture (top bot, search progress, league, findings), every half minute or so
   machine  the iMac's load (cores, memory, disk), every few seconds while someone is looking
 
-Owner only, like the server join log: Peter's Discord account or the admin key.
+Anyone with the link may read it (Peter, 2026-12-26); only the admin key may post. So the feeder must send nothing
+private: no addresses, nothing from the server join log.
 """
 
 import json
@@ -19,8 +20,6 @@ import time
 
 from fastapi import APIRouter, Body, Header, HTTPException, Query
 
-from player_log import check_owner
-
 router = APIRouter()
 
 PARTS = ("lab", "machine")
@@ -28,6 +27,8 @@ MAX_BYTES = 1_500_000        # one document; the lab snapshot is a few hundred K
 WATCH_EVERY = 10.0           # seconds between notes that the page is open
 _ready = False
 _last_watch_note = 0.0
+READ_CACHE = 2.0             # seconds an answer is reused, so that many readers cost the database no more than one
+_cache = {}                  # part -> (when, answer)
 
 
 def _pg():
@@ -74,15 +75,18 @@ def push(part: str = Body(..., embed=True), data: dict = Body(..., embed=True),
     return {"ok": True, "bytes": len(text), "watched_seconds_ago": round(float(row["age"]), 1) if row else None}
 
 
-# ── Read (owner only) ─────────────────────────────────────────────────────────
+# ── Read (open) ───────────────────────────────────────────────────────────────
 
-@router.get("/api/admin/botlab")
-def read(part: str = Query(default="all"), authorization: str | None = Header(default=None)):
+@router.get("/api/botlab")
+@router.get("/api/admin/botlab", include_in_schema=False)      # the page's first address
+def read(part: str = Query(default="all")):
     """The documents with their ages in seconds. `part=machine` is the small one the page polls."""
     global _last_watch_note
-    check_owner(authorization)
     if part != "all" and part not in PARTS:
         raise HTTPException(400, f"part must be all or one of {PARTS}")
+    hit = _cache.get(part)
+    if hit and time.monotonic() - hit[0] < READ_CACHE:
+        return hit[1]
     wanted = PARTS if part == "all" else (part,)
     out = {p: None for p in wanted}
     with _pg()() as conn:
@@ -99,4 +103,5 @@ def read(part: str = Query(default="all"), authorization: str | None = Header(de
         for row in cur.fetchall():
             out[row["part"]] = {"data": row["data"], "age_seconds": round(float(row["age"]), 1)}
         conn.commit()
+    _cache[part] = (time.monotonic(), out)
     return out

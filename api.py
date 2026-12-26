@@ -11273,7 +11273,7 @@ from training import router as _training_router  # noqa: E402
 app.include_router(_training_router)
 
 
-# ── Bot lab dashboard (owner only: results the private bot lab on the iMac posts here) — see bot_lab.py
+# ── Bot lab dashboard (open to read: results the private bot lab on the iMac posts here) — see bot_lab.py
 from bot_lab import router as _bot_lab_router  # noqa: E402
 app.include_router(_bot_lab_router)
 
