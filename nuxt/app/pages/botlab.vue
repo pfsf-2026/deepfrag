@@ -98,6 +98,51 @@ const strip = computed(() => {
   ] }
 })
 
+// ── how fast it hops: the speed bot on the map Speed, version by version ─────
+// (2026-12-26, Peter) "you should have a part of dashboard showing top achieved bh speed on the map Speed. so
+// we know how we're doing". Every version is measured the same way, so the rows can be compared.
+const SW = ref(720)
+const splot = ref(null)
+let swatcher = null
+onMounted(() => {
+  swatcher = new ResizeObserver(es => { for (const e of es) SW.value = Math.max(280, Math.round(e.contentRect.width)) })
+  watch(splot, el => { if (el) swatcher.observe(el) }, { immediate: true })
+})
+onBeforeUnmount(() => swatcher?.disconnect())
+const S = { l: 46, r: 16, t: 14, b: 26, h: 240 }
+const speed = computed(() => {
+  const vs = lab.value?.speed?.versions
+  if (!vs?.length) return null
+  const now = vs[vs.length - 1], was = vs.length > 1 ? vs[0] : null      // beside the first one: the last few lie on top of each other
+  const best = vs.reduce((a, b) => (b.top > a.top ? b : a))
+  const hi = Math.ceil(Math.max(...[now, was].filter(Boolean).flatMap(v => v.curve.map(p => p[3])), 600) / 200) * 200
+  const x = s => S.l + (SW.value - S.l - S.r) * s / now.seconds
+  const y = v => S.t + (S.h - S.t - S.b) * (1 - v / hi)
+  const line = v => 'M' + [[0, 0], ...v.curve].map(p => `${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(' L')      // from a standstill
+  const band = 'M' + [[0, 0, 0, 0], ...now.curve].map(p => `${x(p[0]).toFixed(1)},${y(p[3]).toFixed(1)}`).join(' L')
+    + ' L' + [...now.curve].reverse().map(p => `${x(p[0]).toFixed(1)},${y(p[2]).toFixed(1)}`).join(' L') + ' Z'
+  const xt = [], yt = []
+  for (let s = 0; s <= now.seconds; s += 10) xt.push(s)
+  for (let v = 0; v <= hi; v += hi > 1200 ? 400 : 200) yt.push(v)
+  const scale = Math.ceil(Math.max(...vs.map(v => v.top)) / 200) * 200
+  return { vs, now, was, best, x, y, xt, yt, line, band, scale, rows: [...vs].reverse().slice(0, 8), long: now.real?.top300 ? now.real : null }
+})
+const vname = v => 'Version ' + v.key.replace(/^v/, '')
+const shover = ref(null)                         // the second under the pointer
+function speedTip(ev, p) {
+  const r = speed.value, w = r.was?.curve.find(q => q[0] === p[0])
+  showTip(ev, `${p[0]} s after the start`, [[n0(p[1]), `middle of ${r.now.runs} runs`], [`${n0(p[2])} to ${n0(p[3])}`, 'slowest and fastest run'],
+    ...(w ? [[n0(w[1]), vname(r.was).toLowerCase()]] : [])])
+}
+function onSpeed(ev) {
+  const r = speed.value, box = ev.currentTarget.getBoundingClientRect()
+  const s = (ev.clientX - box.left - S.l) / (SW.value - S.l - S.r) * r.now.seconds
+  shover.value = r.now.curve.reduce((a, b) => (Math.abs(b[0] - s) < Math.abs(a[0] - s) ? b : a))
+  speedTip(ev, shover.value)
+}
+const offSpeed = () => { shover.value = null; hideTip() }
+const day = d => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+
 // ── the search over time: two pictures on one candidate axis ─────────────────
 const W = ref(720)
 const plot = ref(null)
@@ -255,6 +300,75 @@ const disk = computed(() => machine.value && meter(machine.value.disk.used, mach
           <div v-if="search?.in_play" class="hint">Candidate {{ search.in_play.k }} is playing {{ search.in_play.against }}.<span v-if="search.per_hour"> About {{ search.per_hour }} candidates an hour.</span></div>
           <div v-else-if="search" class="hint">{{ search.last_stop ? 'Last stop: ' + search.last_stop + '.' : 'Between candidates.' }}</div>
           <div v-else class="hint">No search has been started.</div>
+        </div>
+      </section>
+
+      <!-- ── how fast it hops ── -->
+      <section v-if="speed" class="two wide">
+        <div class="card">
+          <div class="cardhead">
+            <h2>Top hopping speed <span class="muted">on the map Speed</span></h2>
+            <button class="toggle" @click="tables.speed = !tables.speed">{{ tables.speed ? 'picture' : 'numbers' }}</button>
+          </div>
+          <p class="lede">A flat ring built for speed. The bot starts from a standstill and only hops: no rockets, no enemy. Each version makes {{ speed.now.runs }} runs of {{ speed.now.seconds }} seconds. Running without hopping is 320.</p>
+          <div class="spd">
+            <div><b>{{ n0(speed.now.top) }}</b><span>top speed, best run<br>{{ n0(speed.now.top_typical) }} in a typical run</span></div>
+            <div><b>{{ n0(speed.now.average) }}</b><span>average speed over<br>the whole run</span></div>
+            <div><b>{{ n0(speed.now.chain400) }}</b><span>units, longest chain in<br>{{ speed.now.seconds }} s, never under 400</span></div>
+            <div><b>{{ speed.now.to500 == null ? '–' : speed.now.to500 + ' s' }}</b><span>from standing still<br>to 500</span></div>
+          </div>
+          <template v-if="!tables.speed">
+            <div class="plotname">Speed, second by second</div>
+            <div ref="splot" class="plots">
+              <svg :width="SW" :height="S.h" role="img" :aria-label="`Speed over a run: 500 after ${speed.now.to500} seconds, top ${speed.now.top}`" @pointermove="onSpeed" @pointerleave="offSpeed">
+                <g v-for="v in speed.yt" :key="'sy' + v">
+                  <line :x1="S.l" :x2="SW - S.r" :y1="speed.y(v)" :y2="speed.y(v)" class="grid" />
+                  <text :x="S.l - 8" :y="speed.y(v) + 4" class="tick" text-anchor="end">{{ n0(v) }}</text>
+                </g>
+                <path :d="speed.band" class="sband" />
+                <line v-if="shover" :x1="speed.x(shover[0])" :x2="speed.x(shover[0])" :y1="S.t" :y2="S.h - S.b" class="cross" />
+                <path v-if="speed.was" :d="speed.line(speed.was)" class="line was" />
+                <path :d="speed.line(speed.now)" class="line" />
+                <circle v-if="shover" :cx="speed.x(shover[0])" :cy="speed.y(shover[1])" r="5" class="keptdot" />
+                <text v-for="s in speed.xt" :key="'sx' + s" :x="speed.x(s)" :y="S.h - 6" class="tick" text-anchor="middle">{{ s }}{{ s ? '' : ' s' }}</text>
+              </svg>
+              <div class="legend">
+                <span><i class="skey" />{{ vname(speed.now).toLowerCase() }}, middle of its {{ speed.now.runs }} runs</span><span><i class="skey wide" />slowest to fastest run</span>
+                <span v-if="speed.was"><i class="skey was" />{{ vname(speed.was).toLowerCase() }}, the first</span>
+              </div>
+            </div>
+            <p class="foot"><template v-if="speed.now.walls >= 0.5">It touches a wall {{ speed.now.walls }} times a run on average and has to build its speed again. </template><template v-else>It hardly ever touches a wall in these runs. </template><template v-if="speed.now.real?.avg60">These runs are made faster than real time. At the game's normal pace it is a little slower: {{ n0(speed.now.real.avg60) }} average and {{ n0(speed.now.real.top60) }} top over a minute.</template></p>
+          </template>
+          <table v-else class="num">
+            <thead><tr><th>Version</th><th>Top, best run</th><th>Top, typical run</th><th>Average</th><th>Chain over 400</th><th>Chain over 500</th><th>To 500</th><th>Walls a run</th></tr></thead>
+            <tbody>
+              <tr v-for="v in [...speed.vs].reverse()" :key="v.key">
+                <td>{{ vname(v) }}</td><td>{{ n0(v.top) }}</td><td>{{ n0(v.top_typical) }}</td><td>{{ n0(v.average) }}</td><td>{{ n0(v.chain400) }}</td><td>{{ n0(v.chain500) }}</td>
+                <td>{{ v.to500 == null ? '–' : v.to500 + ' s' }}</td><td>{{ v.walls }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="stack">
+          <div class="card">
+            <h2>Version by version</h2>
+            <p class="lede">Average speed to top speed, newest first.</p>
+            <div v-for="v in speed.rows" :key="v.key" class="spv">
+              <div class="row"><b>{{ vname(v) }}</b><span class="muted">{{ day(v.date) }}</span></div>
+              <span class="rail" tabindex="0" @pointermove="showTip($event, vname(v), [[n0(v.top), 'top speed, best run'], [n0(v.average), 'average'], [n0(v.chain400), 'units, longest chain'], [v.to500 == null ? 'never' : v.to500 + ' s', 'to 500']])"
+                    @focus="showTip($event, vname(v), [[n0(v.top), 'top speed, best run'], [n0(v.average), 'average']])" @pointerleave="hideTip" @blur="hideTip">
+                <span class="link" :style="{ left: 100 * v.average / speed.scale + '%', width: 100 * (v.top - v.average) / speed.scale + '%' }" />
+                <span class="end avg" :style="{ left: 100 * v.average / speed.scale + '%' }" />
+                <span class="end top" :style="{ left: 100 * v.top / speed.scale + '%' }" />
+              </span>
+              <div class="spn"><span><b>{{ n0(v.average) }}</b> average</span><span><b>{{ n0(v.top) }}</b> top</span><span><b>{{ n0(v.chain400) }}</b> chain</span></div>
+            </div>
+            <div class="spt"><span v-for="t in [0, 0.5, 1]" :key="t" :style="{ left: 100 * t + '%' }">{{ n0(t * speed.scale) }}</span></div>
+          </div>
+          <div v-if="speed.long" class="card">
+            <h2>Over five minutes</h2>
+            <p class="note">It keeps gaining speed after the first minute: top speed <b>{{ n0(speed.long.top300) }}</b>, average <b>{{ n0(speed.long.avg300) }}</b>. Middle of 5 runs at the game's normal pace.</p>
+          </div>
         </div>
       </section>
 
@@ -623,6 +737,21 @@ code { background: var(--panel-2); border: 1px solid var(--border); border-radiu
 .tile .value.small { font-size: 16px; margin-top: 10px; }
 .tile .hint { font-size: 12px; color: var(--fg-3); margin-top: 8px; }
 
+/* how fast it hops */
+.spd { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 4px 0 16px; }
+.spd b { display: block; font-size: 30px; font-weight: 900; line-height: 1.1; white-space: nowrap; } .spd span { font-size: 12px; color: var(--fg-3); }
+.sband { fill: var(--top); opacity: 0.14; }
+.line.was { stroke: color-mix(in srgb, var(--top) 45%, var(--panel)); stroke-dasharray: 5 4; }
+.skey { display: inline-block; width: 18px; height: 2px; margin-right: 6px; background: var(--top); }
+.skey.wide { height: 10px; border-radius: 3px; opacity: 0.25; } .skey.was { height: 0; background: none; border-top: 2px dashed color-mix(in srgb, var(--top) 45%, var(--panel)); }
+.spv { padding: 8px 0 10px; border-top: 1px solid var(--border); } .spv:first-of-type { border-top: 0; padding-top: 0; }
+.spv .row { font-size: 12px; } .spv .rail { display: block; margin: 2px 5px; }
+.end.avg { background: var(--panel); border: 2px solid var(--top); }
+.spn { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--fg-3); font-variant-numeric: tabular-nums; } .spn b { color: var(--fg); }
+.spt { position: relative; height: 16px; margin: 0 5px; border-top: 1px solid var(--rule); }
+.spt span { position: absolute; transform: translateX(-50%); top: 3px; font-size: 10.5px; color: var(--fg-3); font-family: 'JetBrains Mono', monospace; }
+.spt span:first-child { transform: none; } .spt span:last-child { transform: translateX(-100%); }
+
 /* the rating strips */
 .strip { position: relative; padding: 18px 8px 4px 0; }
 .axis { position: relative; height: 16px; margin-left: 150px; }
@@ -733,6 +862,7 @@ table.num td:first-child { white-space: nowrap; }
   .two, .two.wide { grid-template-columns: 1fr; } .machine { grid-template-columns: 1fr; }
 }
 @media (max-width: 560px) {
+  .spd { grid-template-columns: 1fr 1fr; }
   .lane { grid-template-columns: 1fr; } .axis, .ticks { margin-left: 0; }
   .bells .bell, .real { grid-template-columns: 1fr 7.5em; } .bell .name, .real .name { grid-column: 1 / -1; }
   .railticks { margin-left: 0; margin-right: calc(7.5em + 10px); }
